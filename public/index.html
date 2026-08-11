@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdnjs.cloudflare.com; worker-src 'self'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data: blob: https:; connect-src 'self'; object-src 'none'; base-uri 'none'" />
+  <title>HLabs — AI Chat</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css" integrity="sha384-wH75j6z1lH97ZOpMOInqhgKzFkAInZPPSPlZpYKYTOqsaizPvhQZmAtLcPKXpLyH" crossorigin="anonymous" />
+		  <link rel="stylesheet" href="/styles.css?v=13" />
+		  <link rel="stylesheet" href="/theme.css?v=2" />
+		  <link rel="stylesheet" href="/ui-agent.css?v=8" />
+</head>
+<body>
+  <!-- ─── Sidebar ─── -->
+  <aside id="sidebar" class="sidebar">
+    <div class="sidebar-header">
+      <div class="sidebar-top">
+        <div class="logo">
+          <img src="/assets/logo.png" alt="HLabs" />
+          <span>HLabs</span>
+        </div>
+        <div class="sidebar-actions">
+          <button id="search-trigger" class="sidebar-icon-btn" title="搜索历史">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8" /><path d="M21 21l-4.35-4.35" />
+            </svg>
+          </button>
+          <button id="sidebar-toggle" class="sidebar-icon-btn" title="折叠侧栏">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" />
+              <rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      <button id="new-chat-btn" class="new-chat-btn" title="新对话">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="16" /><line x1="8" y1="12" x2="16" y2="12" />
+        </svg>
+        <span>开启新对话</span>
+      </button>
+    </div>
+    <div id="history-list" class="history-list"></div>
+    <div class="sidebar-footer">
+      <div class="sidebar-footer-row">
+        <a id="settings-btn" class="settings-btn" title="设置" href="#settings">
+          <span>设置</span>
+        </a>
+        <span class="sidebar-version">v1.6.0</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ─── Floating Nav (always top-left) ─── -->
+  <div class="nav-float">
+    <div class="nav-float-logo">
+      <img src="/assets/logo.png" alt="HLabs" />
+    </div>
+    <span id="mode-label" class="mode-label" style="display:none">Chat</span>
+    <div class="nav-float-capsule">
+      <button class="nav-btn" id="nav-toggle" title="切换侧栏">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" />
+          <rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" />
+        </svg>
+      </button>
+      <button class="nav-btn" id="nav-new-chat" title="新对话">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 5v14M5 12h14"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- ─── Main Area ─── -->
+  <main id="main-area" class="main-area welcome-layout">
+    <!-- Mode Capsule -->
+    <div id="mode-capsule" class="mode-capsule">
+      <div class="mode-capsule-inner">
+        <span class="mode-capsule-item active" data-mode="chat">Chat</span>
+        <span class="mode-capsule-item" data-mode="work">Work</span>
+        <span class="mode-capsule-item" data-mode="code">Code</span>
+      </div>
+    </div>
+
+    <!-- Agent studio topbar (Work / Code) -->
+    <header id="agent-topbar" class="agent-topbar" style="display:none" aria-label="Agent 顶栏">
+      <div class="agent-topbar-left">
+        <button type="button" id="agent-sidebar-toggle" class="agent-topbar-icon-btn" title="切换侧栏" aria-label="切换侧栏">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        </button>
+        <button type="button" id="agent-nav-back" class="agent-topbar-icon-btn" title="上一条会话" aria-label="上一条会话" disabled>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        </button>
+        <button type="button" id="agent-nav-forward" class="agent-topbar-icon-btn" title="下一条会话" aria-label="下一条会话" disabled>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+        </button>
+        <button type="button" id="agent-nav-new" class="agent-topbar-icon-btn" title="新任务" aria-label="新任务">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+        </button>
+        <span id="agent-session-title" class="agent-session-title">新任务</span>
+        <button type="button" id="agent-topbar-dir" class="agent-topbar-pill" title="项目目录">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span id="agent-topbar-dir-label">项目目录</span>
+        </button>
+        <div class="agent-topbar-branch-wrap">
+          <button type="button" id="agent-branch-btn" class="agent-topbar-pill" title="分支" aria-haspopup="menu" aria-expanded="false">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+            <span id="agent-branch-label">—</span>
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+          <div id="agent-branch-menu" class="composer-dropdown agent-branch-menu" style="display:none" role="menu"></div>
+        </div>
+      </div>
+    </header>
+
+    <div id="messages-container" class="messages-container">
+      <div id="messages" class="messages">
+        <!-- Welcome -->
+        <div class="welcome">
+          <div class="welcome-logo">
+            <img src="/assets/logo.png" alt="HLabs" />
+          </div>
+          <h1>有什么我可以帮助你的？</h1>
+        </div>
+      </div>
+    </div>
+
+    <button id="scroll-bottom-btn" class="scroll-bottom-btn" type="button" style="display:none" title="滚到底部" aria-label="滚到底部">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+    </button>
+
+    <!-- Collapsed Git pill (Work / Code) — real stats only, no placeholders -->
+    <button type="button" id="git-collapsed-pill" class="git-collapsed-pill" style="display:none" title="Git 更改" aria-label="展开 Git 工具">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      <span>更改</span>
+      <span id="git-pill-stat" class="git-diff-stat"></span>
+    </button>
+
+    <!-- Expanded Git tools card (Work / Code) -->
+    <aside id="git-panel" class="git-panel" style="display:none" aria-label="Git 工具">
+      <div class="git-panel-header">
+        <span class="git-panel-title">Git 工具</span>
+        <div class="git-panel-header-actions">
+          <button type="button" id="git-panel-refresh" class="git-panel-icon-btn" title="刷新" aria-label="刷新">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+          </button>
+          <button type="button" id="git-panel-collapse" class="git-panel-icon-btn" title="收起" aria-label="收起">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="git-panel-body">
+        <button type="button" id="git-changes-row" class="git-panel-row" title="查看变更文件">
+          <span class="git-panel-row-left">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            <span>更改</span>
+          </span>
+          <span id="git-diff-stat" class="git-diff-stat"></span>
+        </button>
+        <div class="git-panel-row git-panel-row-static">
+          <span class="git-panel-row-left">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>
+            <span id="git-panel-branch"></span>
+          </span>
+        </div>
+        <button type="button" id="git-commit-btn" class="git-panel-row" title="提交或推送">
+          <span class="git-panel-row-left">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="1.05" y1="12" x2="7" y2="12"/><line x1="17.01" y1="12" x2="22.96" y2="12"/></svg>
+            <span>提交或推送</span>
+          </span>
+        </button>
+        <div id="git-panel-files" class="git-panel-files" style="display:none"></div>
+        <div id="git-panel-hint" class="git-panel-hint"></div>
+      </div>
+    </aside>
+
+    <!-- Right swarm roster (Work · 集群) — absolute positioned, only visible in work+cluster -->
+    <aside id="swarm-sidebar" class="swarm-sidebar" aria-label="子代理花名册">
+      <div class="swarm-sidebar-header">
+        <div class="swarm-sidebar-title">子代理</div>
+        <div class="swarm-sidebar-header-actions">
+          <div id="swarm-sidebar-count" class="swarm-sidebar-count">0</div>
+          <button id="swarm-sidebar-collapse" class="swarm-sidebar-icon-btn" title="折叠侧栏" type="button" aria-label="折叠子代理侧栏">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+        </div>
+      </div>
+      <div id="swarm-sidebar-list" class="swarm-sidebar-list">
+        <div class="swarm-sidebar-empty">集群模式下启动的子代理会显示在这里</div>
+      </div>
+      <div id="swarm-sidebar-detail" class="swarm-sidebar-detail" style="display:none"></div>
+    </aside>
+    <!-- Floating tab to re-expand the collapsed roster -->
+    <button id="swarm-sidebar-open" class="swarm-sidebar-open-tab" style="display:none" type="button" title="展开子代理侧栏" aria-label="展开子代理侧栏">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      <span>子代理</span>
+    </button>
+
+    <!-- Input Area -->
+    <div class="input-area">
+      <div class="input-wrapper">
+        <!-- Attachments preview -->
+        <div id="attachment-preview" class="attachment-preview" style="display:none"></div>
+
+        <div id="input-content" class="input-content" contenteditable="true" role="textbox" aria-multiline="true" placeholder="输入消息… (Shift+Enter 换行)"></div>
+
+        <div class="input-bottom">
+	          <div class="composer-tools">
+	            <button id="tools-btn" class="composer-icon-btn" title="添加" type="button">
+	              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+	            </button>
+<div id="tools-popover" class="tools-popover" style="display:none" role="menu">
+              <div class="tools-popover-item" data-action="file">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                <span>添加文件</span>
+              </div>
+              <div class="tools-popover-item" data-action="goal">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>
+                <span>Goal</span>
+              </div>
+              <div class="tools-popover-item" data-action="plan">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                <span>Plan</span>
+              </div>
+            </div>
+            <button id="project-dir-btn" class="composer-pill-btn project-dir-btn" title="项目目录" type="button">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+              </svg>
+              <span id="project-dir-label">项目目录</span>
+            </button>
+            <div class="composer-menu-wrap" id="permission-wrap" style="display:none">
+              <button id="permission-btn" class="composer-pill-btn permission-btn" title="访问权限" type="button" aria-haspopup="menu" aria-expanded="false">
+                <span id="permission-label">变更前确认</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div id="permission-menu" class="composer-dropdown permission-menu" style="display:none" role="menu">
+                <button type="button" class="composer-dropdown-item" data-permission="ask" role="menuitemradio">
+                  <span class="composer-dropdown-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13v-2a4 4 0 1 1 8 0v2"/><path d="M6 13h12v5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-5z"/><path d="M10 20v1a2 2 0 0 0 4 0v-1"/></svg>
+                  </span>
+                  <span class="composer-dropdown-text">
+                    <span class="composer-dropdown-title">变更前确认</span>
+                  </span>
+                  <span class="composer-dropdown-check" aria-hidden="true">✓</span>
+                </button>
+                <button type="button" class="composer-dropdown-item" data-permission="auto" role="menuitemradio">
+                  <span class="composer-dropdown-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                  </span>
+                  <span class="composer-dropdown-text">
+                    <span class="composer-dropdown-title">自动编辑</span>
+                  </span>
+                  <span class="composer-dropdown-check" aria-hidden="true">✓</span>
+                </button>
+                <button type="button" class="composer-dropdown-item permission-item-full" data-permission="full" role="menuitemradio">
+                  <span class="composer-dropdown-icon" aria-hidden="true">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+                  </span>
+                  <span class="composer-dropdown-text">
+                    <span class="composer-dropdown-title">完全访问</span>
+                  </span>
+                  <span class="composer-dropdown-check" aria-hidden="true">✓</span>
+                </button>
+              </div>
+            </div>
+            <div class="composer-menu-wrap" id="workmode-wrap" style="display:none">
+              <button id="workmode-btn" class="composer-pill-btn workmode-btn" title="工作模式" type="button" aria-haspopup="menu" aria-expanded="false">
+                <span id="workmode-label">Agent</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div id="workmode-menu" class="composer-dropdown workmode-menu" style="display:none" role="menu">
+                <button type="button" class="composer-dropdown-item" data-workmode="agent" role="menuitemradio">
+                  <span class="composer-dropdown-text">
+                    <span class="composer-dropdown-title">Agent</span>
+                  </span>
+                  <span class="composer-dropdown-check" aria-hidden="true">✓</span>
+                </button>
+                <button type="button" class="composer-dropdown-item" data-workmode="cluster" role="menuitemradio">
+                  <span class="composer-dropdown-text">
+                    <span class="composer-dropdown-title">集群</span>
+                  </span>
+                  <span class="composer-dropdown-check" aria-hidden="true">✓</span>
+                </button>
+              </div>
+            </div>
+          </div>
+	          <div class="input-trailing">
+		            <button id="model-control-btn" class="composer-pill-btn" type="button" aria-haspopup="menu" aria-expanded="false">
+	              <span id="model-control-label">模型</span>
+	              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+	            </button>
+		            <button id="depth-control-btn" class="composer-pill-btn composer-depth-btn" type="button" aria-haspopup="menu" aria-expanded="false">
+	              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true"><path d="M12 3a5.5 5.5 0 0 0-3.3 9.9c.6.5 1 1.2 1 2v.3h4.6v-.3c0-.8.4-1.5 1-2A5.5 5.5 0 0 0 12 3z"/><path d="M10 18.5h4M10.5 21h3"/></svg>
+	              <span id="depth-control-label">高</span>
+	              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+	            </button>
+	            <div id="mode-control-menu" class="composer-menu mode-control-menu" role="menu" hidden></div>
+	            <button id="send-btn" class="send-btn" title="发送" disabled>
+              <svg class="icon-send" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="12" y1="19" x2="12" y2="5" />
+                <polyline points="5 12 12 5 19 12" />
+              </svg>
+              <svg class="icon-stop" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <rect x="5" y="5" width="14" height="14" rx="2.5" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Hidden file input -->
+    <input type="file" id="file-input" accept="image/*" multiple style="display:none" />
+  </main>
+
+  <!-- ─── Search Modal ─── -->
+  <div id="search-modal" class="search-modal-overlay" style="display:none">
+    <div class="search-modal">
+      <div class="search-modal-header">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8" /><path d="M21 21l-4.35-4.35" />
+        </svg>
+        <input id="search-modal-input" class="search-modal-input" placeholder="搜索历史对话…" autofocus />
+        <button class="search-modal-close" aria-label="关闭">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <div class="search-modal-results" id="search-modal-results">
+        <div class="search-empty">输入关键词搜索历史对话</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─── Work Agent: project directory dialog ─── -->
+  <div id="project-dir-dialog" class="dir-dialog-overlay" style="display:none">
+    <div class="dir-dialog" role="dialog" aria-modal="true" aria-label="项目目录">
+      <div class="dir-dialog-header">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+        </svg>
+        <span>项目目录</span>
+      </div>
+      <div class="dir-dialog-body">
+        <label class="dir-dialog-label" for="project-dir-input">Work Agent 操作的项目绝对路径</label>
+        <input id="project-dir-input" class="dir-dialog-input" type="text" placeholder="/Users/you/projects/my-app" spellcheck="false" />
+        <div id="project-dir-hint" class="dir-dialog-hint"></div>
+      </div>
+      <div class="dir-dialog-actions">
+        <button id="project-dir-cancel" class="dir-dialog-btn dir-dialog-btn-cancel" type="button">取消</button>
+        <button id="project-dir-confirm" class="dir-dialog-btn dir-dialog-btn-confirm" type="button">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─── Git commit dialog ─── -->
+  <div id="git-commit-dialog" class="dir-dialog-overlay" style="display:none">
+    <div class="dir-dialog git-commit-dialog" role="dialog" aria-modal="true" aria-label="提交或推送">
+      <div class="dir-dialog-header">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><line x1="1.05" y1="12" x2="7" y2="12"/><line x1="17.01" y1="12" x2="22.96" y2="12"/></svg>
+        <span>提交或推送</span>
+      </div>
+      <div class="dir-dialog-body">
+        <label class="dir-dialog-label" for="git-commit-message">提交信息</label>
+        <textarea id="git-commit-message" class="dir-dialog-input git-commit-message" rows="3" placeholder="描述本次变更…" spellcheck="true"></textarea>
+        <label class="git-commit-push-label">
+          <input type="checkbox" id="git-commit-push" />
+          <span>提交后推送到远程</span>
+        </label>
+        <div id="git-commit-hint" class="dir-dialog-hint">需要「完全访问」权限模式</div>
+      </div>
+      <div class="dir-dialog-actions">
+        <button id="git-commit-cancel" class="dir-dialog-btn dir-dialog-btn-cancel" type="button">取消</button>
+        <button id="git-commit-confirm" class="dir-dialog-btn dir-dialog-btn-confirm" type="button">提交</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/15.0.4/marked.min.js" integrity="sha384-2NndlFAl0twi2nmu3w9mixodZFiN2fbxlakcYJF86bn1JeS1VB87/XqA7cqymzS+" crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js" integrity="sha384-F/bZzf7p3Joyp5psL90p/p89AZJsndkSoGwRpXcZhleCWhd8SnRuoYo4d0yirjJp" crossorigin="anonymous"></script>
+  <script src="/vendor/purify.min.js"></script>
+  <script src="/storage.js?v=3"></script>
+  <script src="/app.js?v=21"></script>
+	  <script src="/app-agent.js?v=7"></script>
+</body>
+</html>

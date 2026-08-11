@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.env
+.env.*.local
+*.log
+.DS_Store
+.playwright-mcp/
+.zcode/
+.trae/
+.workbuddy/
+.claude/settings.local.json
+
+.reasonix/
