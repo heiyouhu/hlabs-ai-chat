@@ -1,4 +1,4 @@
-# Security notes (release snapshot)
+# Security notes — V2.0.0 release snapshot
 
 ## What this package does **not** include
 
@@ -40,6 +40,6 @@
 
 - Agent tools can still run shell/scripts inside an approved workspace under `full` permission — treat workspace choice as trust boundary.
 - Pi SDK network path relies on the process-level fetch guard while Code sessions run; prefer loopback-only for untrusted models.
-- `npm audit` may report dev-tool transitive issues (e.g. eslint → brace-expansion); re-check before each release.
+- V2.0.0 的生产依赖审查未报告已知漏洞；通告会变化，仍须在每次发布前重新执行 `npm audit --omit=dev`。
 
 Report vulnerabilities privately to the maintainer; do not open public issues with live keys or private repo dumps.

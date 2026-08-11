@@ -1,4 +1,4 @@
-# HLabs 架构说明（V1.6.0）
+# HLabs 架构说明（V2.0.0）
 
 本文记录 V1.6.0 全面重构后的架构、模块职责、数据流与关键设计决策。
 
@@ -140,7 +140,7 @@
 - `app`：真实 HTTP 层——校验错误、404、Host 防护、SPA fallback、健康检查;
 - `storage`：IndexedDB 仓库（fake-indexeddb），含备份脱敏回归用例。
 
-## 4. 迁移说明（v1.5.3 → v1.6.0）
+## 4. 历史迁移说明（v1.5.3 → v1.6.0）
 
 | 旧 | 新 | 备注 |
 |---|---|---|
@@ -152,3 +152,7 @@
 | `@langchain/langgraph` 依赖 | 移除 | 自研引擎替代 |
 
 浏览器端数据（IndexedDB schema v6）无变化，无需迁移。
+
+## 5. V2.0.0 发布调整
+
+V2.0.0 没有变更运行时架构、浏览器端 IndexedDB schema 或 Agent 权限协议。本次发布统一了版本源为 `package.json` 的 `2.0.0`，更新了传递依赖锁定版本，并将当前 Chat 首页截图和安全审查记录纳入仓库。部署文档从 `npm install` 调整为 `npm ci`，以保证安装结果与已审查的锁定文件一致。完整发布说明见 [RELEASE_NOTES_V2.md](RELEASE_NOTES_V2.md)，安全审查详情见 [SECURITY_AUDIT_V2.md](SECURITY_AUDIT_V2.md)。

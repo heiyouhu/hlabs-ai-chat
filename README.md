@@ -1,9 +1,21 @@
 # HLabs — Local AI Chat Application
 
-Current release: **V1.6.0**. A ChatGPT-style local web app that talks to any
-OpenAI-compatible provider you configure in the browser, with optional web
-search (Tavily), image analysis, browser-local memory, and a permission-gated
-**Work Agent** that operates on a local project directory.
+Current release: **V2.0.0**. A ChatGPT-style local web app that talks to any OpenAI-compatible provider you configure in the browser, with optional web search (Tavily), image analysis, browser-local memory, and a permission-gated **Work Agent** that operates on a local project directory.
+
+## Version 2.0.0
+
+![HLabs 2.0 Chat 首页](public/assets/hlabs-v2-chat-home.webp)
+
+> **界面预览。** 本版本将 Chat、Work 与 Code 置于统一导航下；截图展示了 Chat 首页、模型选择与推理深度入口。
+
+V2.0.0 是一次面向公开发布的版本整理：统一了发布版本号，补充了当前产品界面预览，并将依赖审查、测试验证与安全边界说明纳入发布文档。应用仍坚持 **local-first** 原则：默认仅监听本机回环地址，用户配置的模型凭证保存在浏览器本地，并在数据导出时脱敏。
+
+| 调整项 | V2.0.0 状态 | 对使用者的影响 |
+|---|---|---|
+| 发布版本 | 统一为 `2.0.0` | `/api/health` 与启动日志会显示 2.0.0 |
+| 依赖安全 | 更新锁定依赖，生产依赖审查无已知漏洞 | 建议使用 `npm ci` 安装已锁定版本 |
+| 发布验证 | 类型检查、Lint、测试与构建均已执行 | 提供可复现的发布前检查路径 |
+| 产品说明 | 增加 Chat 首页截图并整理安全说明 | 更便于理解界面入口与部署边界 |
 
 ## Features
 
@@ -22,7 +34,7 @@ search (Tavily), image analysis, browser-local memory, and a permission-gated
 ## Quick Start
 
 ```bash
-npm install
+npm ci
 cp .env.example .env   # optional — the app runs without any env config
 npm run dev
 ```
