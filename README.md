@@ -4,7 +4,7 @@ Current release: **V2.0.0**. A ChatGPT-style local web app that talks to any Ope
 
 ## Version 2.0.0
 
-![HLabs 2.0 Chat 首页](public/assets/hlabs-v2-chat-home.webp)
+![HLabs 2.0 Chat 首页](https://raw.githubusercontent.com/heiyouhu/hlabs-ai-chat/main/public/assets/hlabs-v2-chat-home.webp)
 
 > **界面预览。** 本版本将 Chat、Work 与 Code 置于统一导航下；截图展示了 Chat 首页、模型选择与推理深度入口。
 
