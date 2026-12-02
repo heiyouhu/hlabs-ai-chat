@@ -1,0 +1,305 @@
+/*
+ * Code-mode usage & cost panel, injected into the harness settings dialog by
+ * the proxy in src/services/harness-proxy.ts and mounted by
+ * harness-usage-panel.js.
+ *
+ * The panel lives INSIDE the harness's own settings dialog (its nav rail reads
+ * one more row, "用量与成本"), so the base colors are applied as inline styles
+ * copied from the dialog's computed style at mount time — that is what keeps
+ * the panel legible in both the harness's light and dark themes without this
+ * file knowing either palette. What stays here is layout only: everything that
+ * would be a color in a standalone stylesheet is a fallback for the rare case
+ * where the computed style could not be read.
+ *
+ * `#hlabs-harness-usage-panel` is a foreign node inside the harness's
+ * React-managed section container. It is shown only while its nav row is the
+ * active one (the harness's own section child is display:none'd then, and
+ * re-hidden on every React swap of that child — see the MutationObserver in
+ * the script), so it must never rely on the harness re-rendering it.
+ */
+
+#hlabs-harness-usage-panel {
+  display: none;
+  box-sizing: border-box;
+  padding: 4px 0 8px;
+  font-family: inherit;
+  color: #0f1115;
+  /* Fixed accent (blue reads on both light and dark dialog themes); every
+     other color derives from the dialog's computed text color via the
+     --hlabs-usage-* custom properties set at mount time. */
+  --hlabs-usage-accent: #3b82f6;
+}
+
+#hlabs-harness-usage-panel[data-visible='1'] {
+  display: block;
+}
+
+/* ── Header + range tabs ── */
+
+#hlabs-harness-usage-panel .hlabs-usage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--hlabs-usage-border-soft, rgba(15, 17, 21, 0.08));
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-tab {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  opacity: 0.7;
+  transition:
+    background 140ms ease,
+    opacity 140ms ease;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-tab:hover {
+  opacity: 1;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-tab-on {
+  background: var(--hlabs-usage-accent);
+  color: #fff;
+  opacity: 1;
+}
+
+/* ── Stat cards ── */
+
+#hlabs-harness-usage-panel .hlabs-usage-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-card {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--hlabs-usage-border-soft, rgba(15, 17, 21, 0.08));
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-card-label {
+  font-size: 11px;
+  opacity: 0.6;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-card-value {
+  margin-top: 3px;
+  font-size: 20px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-card-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  opacity: 0.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── Section subtitles ── */
+
+#hlabs-harness-usage-panel .hlabs-usage-subtitle {
+  margin: 18px 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+  opacity: 0.6;
+}
+
+/* ── Daily cost chart (hand-rolled SVG) ── */
+
+#hlabs-harness-usage-panel .hlabs-usage-chart {
+  position: relative;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-grid {
+  stroke: currentColor;
+  opacity: 0.12;
+  stroke-width: 1;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-axis {
+  fill: currentColor;
+  opacity: 0.5;
+  font-size: 9px;
+  font-family: inherit;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-area {
+  fill: var(--hlabs-usage-accent);
+  opacity: 0.14;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-line {
+  fill: none;
+  stroke: var(--hlabs-usage-accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-guide {
+  stroke: currentColor;
+  opacity: 0.35;
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-dot {
+  fill: var(--hlabs-usage-accent);
+  stroke: #fff;
+  stroke-width: 1.5;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-tip {
+  position: absolute;
+  top: 0;
+  z-index: 2;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: rgba(20, 22, 26, 0.92);
+  color: #fff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ── Model breakdown bars ── */
+
+#hlabs-harness-usage-panel .hlabs-usage-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-bar-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+  font-size: 12px;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-bar-name {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-bar-value {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--hlabs-usage-border-soft, rgba(15, 17, 21, 0.08));
+  overflow: hidden;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--hlabs-usage-accent);
+}
+
+/* ── Detail table ── */
+
+#hlabs-harness-usage-panel .hlabs-usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-table th {
+  text-align: left;
+  padding: 6px 10px 6px 0;
+  font-weight: 500;
+  font-size: 12px;
+  opacity: 0.6;
+  border-bottom: 1px solid var(--hlabs-usage-border, rgba(15, 17, 21, 0.14));
+  white-space: nowrap;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-table td {
+  padding: 8px 10px 8px 0;
+  border-bottom: 1px solid var(--hlabs-usage-border-soft, rgba(15, 17, 21, 0.08));
+  vertical-align: top;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-table tr:last-child td {
+  border-bottom: none;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-model {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-model-name {
+  font-weight: 500;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-model-provider {
+  font-size: 11px;
+  opacity: 0.55;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-unknown {
+  opacity: 0.45;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-note {
+  margin: 14px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  opacity: 0.55;
+}
+
+#hlabs-harness-usage-panel .hlabs-usage-hint {
+  margin: 24px 0;
+  font-size: 13px;
+  opacity: 0.6;
+}

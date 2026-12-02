@@ -4,11 +4,14 @@ import type {
   ChatMessage,
   ImageInput,
   MessageContent,
-  PermissionMode,
   PersonalizationInput,
+  ResearchClarification,
+  ResearchDepth,
+  RetrievedBlock,
   TextAttachment,
   ThinkingDepth,
   ToneId,
+  ToolSettings,
 } from '../types.js';
 
 export const MAX_MESSAGES = 100;
@@ -18,11 +21,31 @@ export const MAX_IMAGE_CHARS = 8_000_000;
 export const MAX_TOTAL_IMAGE_CHARS = 24_000_000;
 export const MAX_CUSTOM_INSTRUCTIONS_CHARS = 10_000;
 export const MAX_TEXT_ATTACHMENTS = 5;
-export const MAX_TEXT_ATTACHMENT_CHARS = 20_000;
-export const MAX_TOTAL_TEXT_ATTACHMENT_CHARS = 60_000;
+/**
+ * Per-attachment and total text budget. Sized to admit a whole document's
+ * extracted text (PDF/DOCX attachments parse client-side and ride this same
+ * path), aligned with the KB full-context block cap below; the per-turn prompt
+ * budget in `fitMessagesWithinBudget` is the real gate — the client
+ * pre-truncates to these values so an over-long attachment can never 400.
+ */
+export const MAX_TEXT_ATTACHMENT_CHARS = 60_000;
+export const MAX_TOTAL_TEXT_ATTACHMENT_CHARS = 120_000;
+/**
+ * Knowledge-base context per turn.
+ *
+ * These bounds cover both retrieval modes. Top-k retrieval sends a handful of
+ * ~1 000-character chunks, but "全文注入" (full-context) sends whole documents
+ * instead, so the per-block cap has to admit a real document rather than a
+ * chunk. The totals stay far below the 50 MB body limit and are a ceiling, not
+ * a target: the client spends its own context budget first, and the trim in
+ * `fitMessagesWithinBudget` is the second gate.
+ */
+export const MAX_RETRIEVED_BLOCKS = 12;
+export const MAX_RETRIEVED_BLOCK_CHARS = 60_000;
+export const MAX_TOTAL_RETRIEVED_CHARS = 120_000;
 
 const roles = new Set<ChatMessage['role']>(['system', 'user', 'assistant', 'tool']);
-const depths = new Set<ThinkingDepth>(['none', 'high', 'max']);
+const depths = new Set<ThinkingDepth>(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 const tones = new Set<ToneId>([
   'default',
   'professional',
@@ -32,14 +55,8 @@ const tones = new Set<ToneId>([
   'efficient',
   'roast',
 ]);
-const permissionModes = new Set<PermissionMode>(['ask', 'auto', 'full']);
-
 export function isThinkingDepth(value: unknown): value is ThinkingDepth | undefined {
   return value === undefined || depths.has(value as ThinkingDepth);
-}
-
-export function isPermissionMode(value: unknown): value is PermissionMode {
-  return permissionModes.has(value as PermissionMode);
 }
 
 export function isMessageContent(value: unknown): value is MessageContent {
@@ -54,11 +71,12 @@ export function isMessageContent(value: unknown): value is MessageContent {
     }
     if (item.type === 'image_url') {
       const imageUrl = item.image_url;
-      return Boolean(
-        imageUrl &&
-        typeof imageUrl === 'object' &&
-        typeof (imageUrl as Record<string, unknown>).url === 'string' &&
-        ((imageUrl as Record<string, unknown>).url as string).length <= MAX_IMAGE_CHARS
+      const url =
+        imageUrl && typeof imageUrl === 'object'
+          ? (imageUrl as Record<string, unknown>).url
+          : undefined;
+      return (
+        typeof url === 'string' && url.startsWith('data:image/') && url.length <= MAX_IMAGE_CHARS
       );
     }
     return false;
@@ -84,8 +102,14 @@ export function isValidMessageList(value: unknown): value is ChatMessage[] {
   );
 }
 
+const DATA_IMAGE_URI = /^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=]+)$/i;
+
 export function normalizeImage(value: unknown): ImageInput | null {
   if (typeof value === 'string' && value.length > 0 && value.length <= MAX_IMAGE_CHARS) {
+    // A client may hand us a full data URI — parse it instead of blindly
+    // nesting it into another data URI downstream.
+    const match = DATA_IMAGE_URI.exec(value.trim());
+    if (match) return { data: match[2], mimeType: match[1].toLowerCase() };
     return { data: value, mimeType: 'image/jpeg' };
   }
   if (!value || typeof value !== 'object') return null;
@@ -113,7 +137,7 @@ function isPrivateOrBlockedV4(host: string): boolean {
   if (host === '127.0.0.1') return false; // loopback allowed for local Ollama etc.
   const octets = host.split('.').map(Number);
   if (octets.length !== 4 || octets.some((n) => !Number.isFinite(n))) return false;
-  const [a, b] = octets;
+  const [a, b, c] = octets;
   // 10/8, 172.16/12, 192.168/16, 169.254/16 (link-local + cloud metadata)
   // 127/8 full loopback range beyond 127.0.0.1 is still "local" — allow only 127.0.0.1 above
   if (a === 127) return true; // other 127.x treated as private-ish / blocked for provider URLs
@@ -122,6 +146,17 @@ function isPrivateOrBlockedV4(host: string): boolean {
   if (a === 192 && b === 168) return true;
   if (a === 169 && b === 254) return true;
   if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT 100.64/10
+  // ── Special-use ranges that are never a legitimate provider target ──
+  // These were previously ALLOWED (verified: `isPrivateIp('255.255.255.255')`
+  // returned false), so a base URL could point the server at them.
+  if (host === '255.255.255.255') return true; // limited broadcast
+  if (a >= 240) return true; // 240/4 reserved (incl. 255/8), and class E
+  if (a === 0) return true; // 0/8 "this network" (0.0.0.0 handled above)
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18/15 benchmarking
+  if (a === 192 && b === 0 && c === 0) return true; // 192.0.0/24 IETF protocol assignments
+  if (a === 192 && b === 0 && c === 2) return true; // 192.0.2/24 TEST-NET-1
+  if (a === 198 && b === 51 && c === 100) return true; // 198.51.100/24 TEST-NET-2
+  if (a === 203 && b === 0 && c === 113) return true; // 203.0.113/24 TEST-NET-3
   return false;
 }
 
@@ -182,10 +217,30 @@ function isPrivateLiteralIp(hostname: string): boolean {
   if (version === 6) {
     if (host === '::1') return false; // loopback allowed
     if (host === '::' || host === '0:0:0:0:0:0:0:0') return true; // unspecified — block as provider target
+    const lower = host.toLowerCase();
+
+    // 2002::/16 (6to4) embeds an IPv4 address in hextets 2-3 and ROUTES TO IT:
+    // `2002:7f00:1::1` is literally a route to 127.0.0.1. It must therefore be
+    // judged by the address it embeds, not treated as ordinary global unicast v6.
+    // Verified before this fix: `isPrivateIp('2002:7f00:1::1')` returned false.
+    const sixToFour = /^2002:([0-9a-f]{1,4}):([0-9a-f]{1,4})/.exec(lower);
+    if (sixToFour) {
+      const hi = Number.parseInt(sixToFour[1], 16);
+      const lo = Number.parseInt(sixToFour[2], 16);
+      const embedded = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+      // A bare literal 127.0.0.1 is allowed (local Ollama etc. — see
+      // isPrivateOrBlockedV4), but a 6to4 ROUTE to 127.0.0.1 is a tunnelling
+      // trick with no legitimate use, so it is blocked outright.
+      if (embedded === '127.0.0.1') return true;
+      return isPrivateOrBlockedV4(embedded);
+    }
+    // Teredo (2001:0000::/32) tunnels to an embedded IPv4 endpoint chosen by the
+    // caller. No legitimate model provider lives behind one, so block the prefix.
+    if (/^2001:0{0,4}:/.test(lower)) return true;
+
     const embedded = extractEmbeddedV4(host);
     if (embedded) return isPrivateOrBlockedV4(embedded);
 
-    const lower = host.toLowerCase();
     // fc00::/7 ULA — hextet starts with fc/fd
     if (/^f[cd][0-9a-f]{0,2}:/i.test(lower) || lower.startsWith('fc') || lower.startsWith('fd')) {
       return true;
@@ -243,37 +298,78 @@ export function isApiKey(value: unknown): value is string | undefined {
 }
 
 /**
- * Sanitize client-supplied tool arg overrides from approval UI.
- * Accepts plain JSON objects only (no arrays/null/prototype pollution).
+ * Context window reported by the client for the selected model.
+ *
+ * Only used to size the prompt budget, so the bounds exist to keep a bogus
+ * value from producing a gigantic request: the ceiling is above any real model
+ * (10 M tokens) and the floor is below any real local model, while fractional
+ * or non-finite values are rejected outright rather than silently truncated.
  */
-export function sanitizeModifiedArgs(value: unknown): Record<string, unknown> | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  try {
-    const json = JSON.stringify(value);
-    if (json.length > 100_000) return null;
-    const parsed = JSON.parse(json) as unknown;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    // Copy onto a null-prototype object and drop prototype-pollution keys.
-    const clean = Object.create(null) as Record<string, unknown>;
-    for (const key of Object.keys(parsed as Record<string, unknown>)) {
-      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
-      clean[key] = (parsed as Record<string, unknown>)[key];
+export function isContextWindow(value: unknown): value is number | undefined {
+  return (
+    value === undefined ||
+    (typeof value === 'number' && Number.isInteger(value) && value >= 1_000 && value <= 10_000_000)
+  );
+}
+
+/**
+ * Per-request search key from the settings panel. Same injection rules as
+ * provider keys with a tighter cap (Tavily keys are `tvly-…`, well under 512).
+ */
+export function isSearchApiKey(value: unknown): value is string | undefined {
+  if (value === undefined || value === '') return true;
+  return typeof value === 'string' && value.length <= 512 && !/[\r\n\0]/.test(value);
+}
+
+const researchDepths = new Set<ResearchDepth>(['quick', 'deep']);
+
+export function isResearchDepth(value: unknown): value is ResearchDepth | undefined {
+  return value === undefined || researchDepths.has(value as ResearchDepth);
+}
+
+export const MAX_CLARIFICATIONS = 3;
+export const MAX_CLARIFICATION_CHARS = 2_000;
+
+/**
+ * Clarify-phase Q&A pairs attached to a deep-research turn. Both sides are
+ * user-authored text that later feeds intermediate prompts, so the caps exist
+ * to bound what they can smuggle in; the content itself is wrapped in an
+ * untrusted boundary downstream like every other external input.
+ */
+export function normalizeClarifications(value: unknown): ResearchClarification[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_CLARIFICATIONS) return null;
+  const clarifications: ResearchClarification[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') return null;
+    const item = raw as Record<string, unknown>;
+    if (
+      typeof item.question !== 'string' ||
+      !item.question.trim() ||
+      item.question.length > MAX_CLARIFICATION_CHARS ||
+      typeof item.answer !== 'string' ||
+      item.answer.length > MAX_CLARIFICATION_CHARS
+    ) {
+      return null;
     }
-    return clean;
-  } catch {
-    return null;
+    clarifications.push({ question: item.question.trim(), answer: item.answer });
   }
+  return clarifications;
 }
 
 export function isPersonalization(value: unknown): value is PersonalizationInput | undefined {
   if (value === undefined) return true;
   if (!value || typeof value !== 'object') return false;
   const item = value as Record<string, unknown>;
+  const boundedText = (raw: unknown) =>
+    raw === undefined || (typeof raw === 'string' && raw.length <= MAX_CUSTOM_INSTRUCTIONS_CHARS);
+  // Project instructions share the custom-instructions budget: both are
+  // free-form user text on the same envelope, so neither may be used to smuggle
+  // an unbounded prompt past the other's cap.
   return (
     tones.has(item.tone as ToneId) &&
-    (item.customInstructions === undefined ||
-      (typeof item.customInstructions === 'string' &&
-        item.customInstructions.length <= MAX_CUSTOM_INSTRUCTIONS_CHARS))
+    boundedText(item.customInstructions) &&
+    boundedText(item.projectInstructions)
   );
 }
 
@@ -306,4 +402,57 @@ export function normalizeTextAttachments(value: unknown): TextAttachment[] | nul
     });
   }
   return attachments;
+}
+
+export function normalizeRetrievedBlocks(value: unknown): RetrievedBlock[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_RETRIEVED_BLOCKS) return null;
+  const blocks: RetrievedBlock[] = [];
+  let total = 0;
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') return null;
+    const item = raw as Record<string, unknown>;
+    if (
+      typeof item.content !== 'string' ||
+      item.content.length === 0 ||
+      item.content.length > MAX_RETRIEVED_BLOCK_CHARS ||
+      (item.source !== undefined &&
+        (typeof item.source !== 'string' || item.source.length > 240)) ||
+      (item.ord !== undefined && (typeof item.ord !== 'number' || !Number.isFinite(item.ord))) ||
+      (item.score !== undefined && (typeof item.score !== 'number' || !Number.isFinite(item.score)))
+    ) {
+      return null;
+    }
+    total += item.content.length;
+    if (total > MAX_TOTAL_RETRIEVED_CHARS) return null;
+    blocks.push({
+      source: typeof item.source === 'string' ? item.source.trim() : undefined,
+      ord: typeof item.ord === 'number' ? item.ord : undefined,
+      content: item.content,
+      score: typeof item.score === 'number' ? item.score : undefined,
+    });
+  }
+  return blocks;
+}
+
+/** Hard ceiling on tool rounds per turn, whatever the client asks for. */
+export const MAX_TOOL_ROUNDS = 8;
+
+/**
+ * Turn-scoped tool settings. The client may ask for tools and bound the loop,
+ * but the ceiling is the server's: a browser-side "maxRounds: 9999" must not be
+ * able to turn one turn into 100 paid upstream calls.
+ */
+export function isToolSettings(value: unknown): value is ToolSettings | undefined {
+  if (value === undefined) return true;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const item = value as Record<string, unknown>;
+  if (item.toolsEnabled !== undefined && typeof item.toolsEnabled !== 'boolean') return false;
+  if (item.maxToolRounds !== undefined) {
+    if (typeof item.maxToolRounds !== 'number' || !Number.isInteger(item.maxToolRounds)) {
+      return false;
+    }
+    if (item.maxToolRounds < 1 || item.maxToolRounds > MAX_TOOL_ROUNDS) return false;
+  }
+  return true;
 }

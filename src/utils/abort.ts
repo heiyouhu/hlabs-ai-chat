@@ -34,21 +34,7 @@ export async function readErrorBody(response: Response): Promise<string> {
   }
 }
 
-const SECRET_PATTERNS: RegExp[] = [
-  /sk-[A-Za-z0-9_-]{8,}/g,
-  /Bearer\s+[A-Za-z0-9._~+/=-]{8,}/gi,
-  /x-api-key:\s*\S+/gi,
-  /(?:api[_-]?key|token|secret)["']?\s*[:=]\s*"?[A-Za-z0-9._-]{8,}/gi,
-];
-
-/**
- * Redact credentials from an upstream error message before it reaches the
- * browser (SSE). Truncates to `max` chars; every key-like substring becomes ***.
- */
-export function sanitizeErrorMessage(raw: string, max = 500): string {
-  let out = raw.slice(0, max);
-  for (const pattern of SECRET_PATTERNS) {
-    out = out.replace(pattern, '***');
-  }
-  return out;
-}
+// The masking itself lives in utils/redact.ts, where the log direction consumes
+// the same list; re-exported here so callers (routes/chat.ts, providers/*) keep
+// their existing import path.
+export { sanitizeErrorMessage } from './redact.js';

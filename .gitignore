@@ -8,6 +8,17 @@ dist/
 .zcode/
 .trae/
 .workbuddy/
-.claude/settings.local.json
-
+.claude/
 .reasonix/
+
+# Generated vendored DeepSeek Harness and private runtime data.
+/dsh/
+.dsh-home/
+.hlabs-data/
+
+# Local test and coverage output.
+/test-results/
+/playwright-report/
+/blob-report/
+.coverage-raw.txt
+/release/

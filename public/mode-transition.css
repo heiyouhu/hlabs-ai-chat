@@ -1,0 +1,103 @@
+/* ─── HLabs Mode Transition (chat ⇄ code) ───
+ * 跨文档 View Transitions:同源整页导航(chat ⇄ /harness/)的交叉淡化过渡。
+ * 双方文档都必须声明 @view-transition 才会触发;方向由 <html data-vt-dir> 决定,
+ * 由 mode-bridge.js / mode-capsule.js 在首帧前写入。
+ */
+@view-transition {
+  navigation: auto;
+}
+
+@keyframes hlabs-vt-out-forward {
+  to {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+
+@keyframes hlabs-vt-in-forward {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+@keyframes hlabs-vt-out-backward {
+  to {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+
+@keyframes hlabs-vt-in-backward {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+
+html[data-vt-dir='forward']::view-transition-old(root) {
+  animation: hlabs-vt-out-forward 340ms cubic-bezier(0.45, 0, 0.2, 1) both;
+}
+
+html[data-vt-dir='forward']::view-transition-new(root) {
+  animation: hlabs-vt-in-forward 340ms cubic-bezier(0.45, 0, 0.2, 1) both;
+}
+
+html[data-vt-dir='backward']::view-transition-old(root) {
+  animation: hlabs-vt-out-backward 340ms cubic-bezier(0.45, 0, 0.2, 1) both;
+}
+
+html[data-vt-dir='backward']::view-transition-new(root) {
+  animation: hlabs-vt-in-backward 340ms cubic-bezier(0.45, 0, 0.2, 1) both;
+}
+
+/* ── 松手即达的即时反馈(chat 侧,导航等待期可见) ──
+ * 指示器吸附后:胶囊一圈品牌色脉冲 + 主区轻微上浮压暗,给导航等待期一个"已切档"的信号 */
+@keyframes hlabs-capsule-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(77, 107, 254, 0.32);
+  }
+  100% {
+    box-shadow: 0 0 0 16px rgba(77, 107, 254, 0);
+  }
+}
+
+.mode-capsule-inner.is-code-pulse .mode-capsule-indicator,
+.welcome-modes.is-code-pulse .welcome-modes-indicator {
+  animation: hlabs-capsule-pulse 560ms cubic-bezier(0.22, 0.9, 0.3, 1);
+}
+
+.main-area.is-engaging-code {
+  transform: translateY(-3px) scale(0.996);
+  opacity: 0.94;
+  transition:
+    transform 380ms cubic-bezier(0.22, 0.9, 0.3, 1),
+    opacity 320ms ease;
+}
+
+/* ── 不支持跨文档 VT 的浏览器:首帧淡入兜底(键值随 @supports 条件注册) ── */
+@supports not (view-transition-name: root) {
+  @keyframes hlabs-fb-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  html[data-vt-dir] body {
+    animation: hlabs-fb-in 300ms ease-out both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-vt-dir]::view-transition-old(root),
+  html[data-vt-dir]::view-transition-new(root),
+  html[data-vt-dir] body,
+  .mode-capsule-inner.is-code-pulse .mode-capsule-indicator,
+  .welcome-modes.is-code-pulse .welcome-modes-indicator {
+    animation-duration: 1ms !important;
+  }
+
+  .main-area.is-engaging-code {
+    transition: none;
+  }
+}

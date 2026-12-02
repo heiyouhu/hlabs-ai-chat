@@ -1,0 +1,124 @@
+/*
+ * Chrome for the Code-mode (harness) page, injected by the proxy in src/app.ts.
+ *
+ * These rules used to be one ~2 kB `<style>` string built inside app.ts, which
+ * Prettier could not wrap, editors could not highlight, and nobody could read
+ * without scrolling sideways. They are a linked same-origin stylesheet now, so
+ * they can be edited, formatted and checked like any other stylesheet.
+ *
+ * The three elements are positioned in this document rather than in the outer
+ * HLabs overlay on purpose: the exit button sits at z-index 9999, so anything
+ * the overlay renders under it is unreachable. Keeping all three here also keeps
+ * their stacking order in one place.
+ *
+ * `#hlabs-harness-exit` is the back-to-chat button (its click is delegated in
+ * mode-bridge.js — an inline handler would be blocked by `script-src 'self'`).
+ * `#hlabs-harness-team` is the Agent-Teams switch mounted by
+ * harness-team-control.js. `#hlabs-harness-toast` is that script's transient
+ * message pill.
+ *
+ * Colours come from theme.css tokens (injected by the proxy just before this
+ * file) so the three controls follow the Chat-side light/dark choice. The
+ * harness page itself keeps its own palette — these are HLabs chrome sitting
+ * on top of it, not a re-skin of the harness.
+ */
+
+#hlabs-harness-exit {
+  position: fixed;
+  top: 12px;
+  right: 14px;
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--layer-2-border);
+  background: var(--layer-2-bg);
+  backdrop-filter: blur(16px) saturate(180%);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-1);
+  cursor: pointer;
+  box-shadow: var(--shadow-md);
+  transition:
+    transform 180ms cubic-bezier(0.22, 0.9, 0.3, 1),
+    box-shadow 180ms ease;
+}
+
+#hlabs-harness-exit:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-lg);
+}
+
+#hlabs-harness-exit:active {
+  transform: translateY(0);
+}
+
+#hlabs-harness-team {
+  position: fixed;
+  top: 12px;
+  right: 88px;
+  z-index: 9999;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--layer-2-border);
+  background: var(--layer-2-bg);
+  backdrop-filter: blur(16px) saturate(180%);
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--text-1);
+  cursor: pointer;
+  box-shadow: var(--shadow-md);
+  transition:
+    transform 180ms cubic-bezier(0.22, 0.9, 0.3, 1),
+    box-shadow 180ms ease;
+}
+
+#hlabs-harness-team:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-lg);
+}
+
+#hlabs-harness-team:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+#hlabs-harness-team[aria-pressed='true'] {
+  border-color: var(--brand-border);
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+}
+
+#hlabs-harness-team:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+#hlabs-harness-toast {
+  position: fixed;
+  top: 52px;
+  right: 14px;
+  z-index: 9999;
+  max-width: 60vw;
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--layer-2-border);
+  background: var(--layer-3-bg);
+  backdrop-filter: blur(16px) saturate(180%);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  color: var(--text-1);
+  opacity: 0;
+  transform: translateY(-4px);
+  transition:
+    opacity 160ms ease,
+    transform 160ms ease;
+  pointer-events: none;
+}
+
+#hlabs-harness-toast[data-visible='1'] {
+  opacity: 1;
+  transform: translateY(0);
+}

@@ -1,0 +1,178 @@
+diff --git a/packages/client/ui-settings-models/src/client/ModelListEditor.tsx b/packages/client/ui-settings-models/src/client/ModelListEditor.tsx
+--- a/packages/client/ui-settings-models/src/client/ModelListEditor.tsx	2026-09-23 18:46:50
++++ b/packages/client/ui-settings-models/src/client/ModelListEditor.tsx	2026-09-23 18:46:50
+@@ -14,7 +14,7 @@
+  * rows the user can still fill in by hand.
+  */
+ 
+-import { useState } from 'react'
++import { useEffect, useRef, useState } from 'react'
+ import type { ReactNode } from 'react'
+ import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-api-remotes/client'
+ import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+@@ -187,6 +187,88 @@
+       : current.filter((m) => m !== modality)
+     return { ...model, input: next }
+   })
++}
++
++/**
++ * HLabs patch: 公开目录元数据 — the fields a row can gap-fill from HLabs's
++ * GET /api/providers/model-meta (models.dev): counts as raw numbers (the
++ * endpoint's contextLength/maxOutputTokens are display spelling), the modality
++ * list, and the pi-ai effort→wire map that lights the composer's per-model
++ * reasoning levels. Absent fields mean "the catalog knows nothing" — never a guess.
++ */
++interface HlabsModelMeta {
++  displayName?: string
++  contextWindow?: number
++  maxTokens?: number
++  inputTypes?: string[]
++  reasoningEfforts?: Record<string, string | null>
++}
++
++/** Ask HLabs for a batch of ids; a standalone harness answers nothing. */
++async function fetchHlabsModelMeta(ids: string[]): Promise<Map<string, HlabsModelMeta>> {
++  const found = new Map<string, HlabsModelMeta>()
++  // The endpoint answers at most 40 ids per call, each capped at 120 chars.
++  const usable = ids.filter((id) => id.length <= 120)
++  for (let at = 0; at < usable.length; at += 40) {
++    const query = encodeURIComponent(usable.slice(at, at + 40).join(','))
++    try {
++      const response = await fetch(`/api/providers/model-meta?ids=${query}`)
++      // Not in front of HLabs (or a transient failure): degrade to hand entry
++      // rather than asking the same unreachable route again.
++      if (!response.ok) break
++      const body: unknown = await response.json()
++      const metas = (body as { metas?: unknown }).metas
++      if (!metas || typeof metas !== 'object') break
++      for (const [id, meta] of Object.entries(metas as Record<string, unknown>)) {
++        if (meta && typeof meta === 'object') found.set(id, meta as HlabsModelMeta)
++      }
++    } catch {
++      break
++    }
++  }
++  return found
++}
++
++/** Whether a row still has a gap the catalog could fill (never a user's value). */
++function needsCatalogFill(model: ModelDraft): boolean {
++  const id = textOf(model, 'id').trim()
++  if (id.length === 0) return false
++  const name = textOf(model, 'name')
++  if (name.length === 0 || name === id) return true
++  if (numberOf(model, 'contextWindow') === undefined) return true
++  if (numberOf(model, 'maxTokens') === undefined) return true
++  const input = model.input
++  if (!Array.isArray(input) || input.length === 0) return true
++  return model.reasoningEfforts === undefined
++}
++
++/**
++ * Gap-fill one row from a catalog answer: only absent fields move (or a
++ * display name still equal to the id), so a capacity the gateway disclosed or
++ * the user corrected always wins. The same reference comes back unchanged.
++ */
++function fillRowFromMeta(model: ModelDraft, meta: HlabsModelMeta): ModelDraft {
++  const id = textOf(model, 'id').trim()
++  const gap: Record<string, unknown> = {}
++  const name = textOf(model, 'name')
++  if (meta.displayName !== undefined && (name.length === 0 || name === id)) {
++    gap.name = meta.displayName
++  }
++  if (numberOf(model, 'contextWindow') === undefined && meta.contextWindow !== undefined) {
++    gap.contextWindow = meta.contextWindow
++  }
++  if (numberOf(model, 'maxTokens') === undefined && meta.maxTokens !== undefined) {
++    gap.maxTokens = meta.maxTokens
++  }
++  const input = model.input
++  if ((!Array.isArray(input) || input.length === 0)
++    && meta.inputTypes !== undefined && meta.inputTypes.length > 0) {
++    gap.input = [...meta.inputTypes]
++  }
++  if (model.reasoningEfforts === undefined && meta.reasoningEfforts !== undefined) {
++    gap.reasoningEfforts = { ...meta.reasoningEfforts }
++  }
++  return Object.keys(gap).length === 0 ? model : { ...model, ...gap }
+ }
+ 
+ /** Padlock glyph for the inherent (locked) modality pills. */
+@@ -272,8 +354,56 @@
+         Object.entries({ ...model, ...next }).filter(([key]) => !cleared.has(key)),
+       )
+     }))
++  }
++
++  // HLabs patch: public-catalog back-fill. Ids already asked about stay asked
++  // — a refusal is final for THIS mount (a standalone harness has no endpoint
++  // behind /api/providers/model-meta and must not be polled per keystroke;
++  // reopening the card is the retry).
++  const catalogTriedRef = useRef<Set<string>>(new Set())
++  const modelsRef = useRef<readonly ModelDraft[]>(models)
++  const enrichRef = useRef<(rows: readonly ModelDraft[]) => void>(() => undefined)
++
++  /** Gap-fill every needy, not-yet-asked id in `rows`; existing values win. */
++  const enrichFromCatalog = (rows: readonly ModelDraft[]): void => {
++    if (disabled) return
++    const pending: string[] = []
++    for (const row of rows) {
++      const id = textOf(row, 'id').trim()
++      if (id.length === 0 || catalogTriedRef.current.has(id)) continue
++      if (!needsCatalogFill(row)) continue
++      catalogTriedRef.current.add(id)
++      pending.push(id)
++    }
++    if (pending.length === 0) return
++    void fetchHlabsModelMeta(pending).then((metas) => {
++      if (metas.size === 0) return
++      // The LATEST rows, not the ones captured here: the reply outlives
++      // whatever the user typed while it was in flight.
++      const latest = modelsRef.current
++      const merged = latest.map((row) => {
++        const meta = metas.get(textOf(row, 'id').trim())
++        return meta === undefined ? row : fillRowFromMeta(row, meta)
++      })
++      if (merged.some((row, at) => row !== latest[at])) onChange(merged)
++    })
+   }
+ 
++  // Latest-ref bookkeeping: the merge target and the closure must be current
++  // even when the reply outlives a render.
++  useEffect(() => {
++    modelsRef.current = models
++    enrichRef.current = enrichFromCatalog
++  }, [models, enrichFromCatalog])
++
++  // On mount, ask once for every stored row with a gap: the editor opens onto
++  // saved rows (a bare id, no reasoning efforts) and fills itself before the
++  // user saves what they see. Adoption and id blur cover everything typed
++  // later — a half-typed id never reaches this effect.
++  useEffect(() => {
++    enrichRef.current(modelsRef.current)
++  }, [])
++
+   const fetchModels = async (): Promise<void> => {
+     setBusy(true)
+     setFailure(undefined)
+@@ -323,6 +453,9 @@
+       byId.set(candidate.id, byId.get(candidate.id) ?? adopt(candidate))
+     }
+     onChange([...byId.values()])
++    // HLabs patch: the adopted ids may still lack display name / capacities /
++    // reasoning efforts when the endpoint listed bare ids.
++    enrichFromCatalog([...byId.values()])
+     closePicker()
+   }
+ 
+@@ -406,6 +539,9 @@
+               aria-label={`${t('modelId')} ${index + 1}`}
+               disabled={disabled}
+               onChange={(event) => { patch(index, { id: event.target.value }) }}
++              // HLabs patch: a typed id settles on blur — gap-fill that row
++              // (batched across needy rows) from the public catalog.
++              onBlur={() => { enrichFromCatalog(models) }}
+             />
+             <input
+               className={styles['input']}

@@ -1,0 +1,10 @@
+dist/
+node_modules/
+dsh/
+.dsh-home/
+.claude/
+.playwright-mcp/
+.reasonix/
+public/vendor/
+package-lock.json
+*.min.js

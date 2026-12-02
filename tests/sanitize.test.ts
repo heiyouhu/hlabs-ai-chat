@@ -24,3 +24,27 @@ test('sanitizeErrorMessage truncates to max chars', () => {
 test('sanitizeErrorMessage passes through benign text', () => {
   assert.equal(sanitizeErrorMessage('model timeout after 45s'), 'model timeout after 45s');
 });
+
+test('sanitizeErrorMessage redacts common third-party credential shapes', () => {
+  const cases = [
+    [
+      'key=ghp_abcdefghijklmnopqrstuvwxyz0123456789ABCD',
+      'ghp_abcdefghijklmnopqrstuvwxyz0123456789ABCD',
+    ],
+    [
+      'token github_pat_ABCDEFGHIJKLMNOPQRSTUVWXYZ_1234567890abcdef',
+      'github_pat_ABCDEFGHIJKLMNOPQRSTUVWXYZ_1234567890abcdef',
+    ],
+    ['aws id AKIAIOSFODNN7EXAMPLE leaked', 'AKIAIOSFODNN7EXAMPLE'],
+    ['slack xoxb-PLACEHOLDER-TEST-NOT-A-REAL-TOKEN', 'xoxb-PLACEHOLDER-TEST-NOT-A-REAL-TOKEN'],
+    ['gitlab glpat-xxxxxxxxxxxxxxxxxxxx', 'glpat-xxxxxxxxxxxxxxxxxxxx'],
+    ['stripe sk_live_abc123def456ghi789', 'sk_live_abc123def456ghi789'],
+    ['deepseek-abc123XYZ456def', 'deepseek-abc123XYZ456def'],
+    ['apiKey=secret-value-12345678', 'secret-value-12345678'],
+  ];
+  for (const [raw, secret] of cases) {
+    const out = sanitizeErrorMessage(raw);
+    assert.equal(out.includes(secret), false, `leaked: ${secret}`);
+    assert.ok(out.includes('***'), `expected redaction in: ${raw}`);
+  }
+});

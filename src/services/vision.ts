@@ -1,4 +1,5 @@
 import type { ImageInput } from '../types.js';
+import type { Dispatcher } from 'undici';
 import { chatComplete } from '../providers/openai-compatible.js';
 import { hasCredentials, type ChatCredentials } from '../providers/credentials.js';
 
@@ -8,7 +9,8 @@ const PROMPT = '简要描述这张图片的核心内容。有文字则完整提�
 async function describeImage(
   image: ImageInput,
   credentials: ChatCredentials,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  dispatcher?: Dispatcher
 ): Promise<string> {
   const result = await chatComplete(
     [
@@ -27,6 +29,7 @@ async function describeImage(
       max_tokens: 1024,
       timeoutMs: DESCRIBE_TIMEOUT_MS,
       signal,
+      dispatcher,
     }
   );
   return result.content;
@@ -36,18 +39,28 @@ async function describeImage(
 export async function describeImages(
   images: ImageInput[],
   credentials: ChatCredentials,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  dispatcher?: Dispatcher
 ): Promise<string> {
   if (images.length === 0) return '';
   if (!hasCredentials(credentials)) {
     throw new Error('未配置可用的视觉模型，无法分析图片');
   }
-  if (images.length === 1) return describeImage(images[0], credentials, signal);
+  // Cap fan-out: callers may send many images; describe at most 4 to bound
+  // cost/latency. Partial failure degrades per-image instead of failing all.
+  const capped = images.slice(0, 4);
+  if (capped.length === 1) return describeImage(capped[0], credentials, signal, dispatcher);
 
-  const parts = await Promise.all(
-    images.map(
-      async (image, i) => `[图片 ${i + 1}]\n${await describeImage(image, credentials, signal)}`
+  const settled = await Promise.allSettled(
+    capped.map(
+      async (image, i) =>
+        `[图片 ${i + 1}]\n${await describeImage(image, credentials, signal, dispatcher)}`
     )
   );
+  const parts: string[] = [];
+  settled.forEach((r, i) => {
+    if (r.status === 'fulfilled' && r.value.trim()) parts.push(r.value);
+    else if (r.status === 'rejected') parts.push(`[图片 ${i + 1} 分析失败]`);
+  });
   return parts.join('\n\n');
 }

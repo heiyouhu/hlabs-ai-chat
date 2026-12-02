@@ -1,0 +1,156 @@
+diff --git a/packages/client/ui-settings-models/src/client/ModelListEditor.tsx b/packages/client/ui-settings-models/src/client/ModelListEditor.tsx
+index 603e21b40b..d58d1699d3 100644
+--- a/packages/client/ui-settings-models/src/client/ModelListEditor.tsx
++++ b/packages/client/ui-settings-models/src/client/ModelListEditor.tsx
+@@ -151,6 +151,54 @@ function adopt(candidate: LlmDiscoveredModel): ModelDraft {
+   }
+ }
+ 
++/**
++ * HLabs patch: 输入类型编辑。文本是任何 LLM 的固有输入，恒定开启；
++ * 图片按 settings 的 `input` 数组显式声明（勾选 = ['text','image']，
++ * 取消 = ['text'] 显式声明仅文本）。
++ */
++const INHERENT_INPUT: string[] = ['text']
++
++/** The entry's modality list, normalised so the inherent text is always present. */
++function inputModalitiesOf(model: ModelDraft): string[] {
++  const value = model.input
++  const list = Array.isArray(value)
++    ? value.filter((m): m is string => typeof m === 'string')
++    : []
++  return list.includes('text') ? list : [...INHERENT_INPUT, ...list]
++}
++
++/** Whether one toggleable input modality is currently declared. */
++function hasInputModality(model: ModelDraft, modality: string): boolean {
++  return inputModalitiesOf(model).includes(modality)
++}
++
++/** Toggle one input modality, keeping the inherent text and deduplicating. */
++function editInputModalities(
++  models: readonly ModelDraft[],
++  index: number,
++  modality: string,
++  on: boolean,
++): ModelDraft[] {
++  return models.map((model, at) => {
++    if (at !== index) return model
++    const current = inputModalitiesOf(model)
++    const next = on
++      ? [...new Set([...current, modality])]
++      : current.filter((m) => m !== modality)
++    return { ...model, input: next }
++  })
++}
++
++/** Padlock glyph for the inherent (locked) modality pills. */
++function IconLock(): ReactNode {
++  return (
++    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden>
++      <rect x="3" y="7" width="10" height="7" rx="1.5" stroke="currentColor" strokeWidth="1.3" />
++      <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
++    </svg>
++  )
++}
++
+ /**
+  * Render the model list with its fetch action.
+  * @param props - the drafted rows, probe target, wire face, and copy.
+@@ -433,6 +481,38 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
+                     onChange={(event) => { editCapacity(index, 'maxTokens', event.target.value) }}
+                   />
+                 </label>
++                <div className={styles['modelField']}>
++                  <span className={styles['modelFieldLabel']}>{t('modelInputTypes')}</span>
++                  <div className={styles['modalityPills']}>
++                    <span className={`${styles['modalityPill']} ${styles['modalityPillLocked']}`}>
++                      <input type="checkbox" checked disabled aria-label={t('modalityText')} />
++                      {t('modalityText')}
++                      <IconLock />
++                    </span>
++                    <label className={styles['modalityPill']}>
++                      <input
++                        type="checkbox"
++                        checked={hasInputModality(model, 'image')}
++                        disabled={disabled}
++                        aria-label={t('modalityImage')}
++                        onChange={(event) => {
++                          onChange(editInputModalities(models, index, 'image', event.target.checked))
++                        }}
++                      />
++                      {t('modalityImage')}
++                    </label>
++                  </div>
++                </div>
++                <div className={styles['modelField']}>
++                  <span className={styles['modelFieldLabel']}>{t('modelOutputTypes')}</span>
++                  <div className={styles['modalityPills']}>
++                    <span className={`${styles['modalityPill']} ${styles['modalityPillLocked']}`}>
++                      <input type="checkbox" checked disabled aria-label={t('modalityText')} />
++                      {t('modalityText')}
++                      <IconLock />
++                    </span>
++                  </div>
++                </div>
+               </div>
+             )
+             : null}
+diff --git a/packages/client/ui-settings-models/src/client/ModelsSection.module.css b/packages/client/ui-settings-models/src/client/ModelsSection.module.css
+index 2dc72373ea..f4aa5e1f09 100644
+--- a/packages/client/ui-settings-models/src/client/ModelsSection.module.css
++++ b/packages/client/ui-settings-models/src/client/ModelsSection.module.css
+@@ -690,3 +690,27 @@ select.input {
+   line-height: 20px;
+   text-align: center;
+ }
++
++/* HLabs patch: 输入/输出类型的模态 pill（文本锁定，图片可切换） */
++.modalityPills {
++  display: flex;
++  gap: 8px;
++  flex-wrap: wrap;
++}
++
++.modalityPill {
++  display: inline-flex;
++  align-items: center;
++  gap: 6px;
++  padding: 5px 12px;
++  border: 1px solid var(--dsw-alias-border-l3);
++  border-radius: 8px;
++  font-size: 13px;
++  cursor: pointer;
++  user-select: none;
++}
++
++.modalityPillLocked {
++  cursor: default;
++  opacity: 0.72;
++}
+diff --git a/packages/client/ui-settings-models/src/client/locales.ts b/packages/client/ui-settings-models/src/client/locales.ts
+index 3a3190416f..1b1d547005 100644
+--- a/packages/client/ui-settings-models/src/client/locales.ts
++++ b/packages/client/ui-settings-models/src/client/locales.ts
+@@ -47,6 +47,10 @@ export const en = {
+   contextWindowPlaceholder: 'Uses the provider default',
+   maxTokens: 'Max output tokens',
+   maxTokensPlaceholder: 'Uses the provider default',
++  modelInputTypes: 'Input types',
++  modelOutputTypes: 'Output types',
++  modalityText: 'Text',
++  modalityImage: 'Image',
+   modelAdvanced: 'Capacities',
+   addModel: 'Add model',
+   removeModel: 'Delete model',
+@@ -154,6 +158,10 @@ export const zh: { [Key in keyof typeof en]: string } = {
+   contextWindowPlaceholder: '使用提供方默认值',
+   maxTokens: '最大输出 token 数',
+   maxTokensPlaceholder: '使用提供方默认值',
++  modelInputTypes: '输入类型',
++  modelOutputTypes: '输出类型',
++  modalityText: '文本',
++  modalityImage: '图片',
+   modelAdvanced: '容量',
+   addModel: '添加模型',
+   removeModel: '删除模型',

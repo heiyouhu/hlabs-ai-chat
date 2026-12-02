@@ -1,4 +1,5 @@
 import { chatComplete } from '../providers/openai-compatible.js';
+import type { Dispatcher } from 'undici';
 import type { ChatCredentials } from '../providers/credentials.js';
 import { log } from '../utils/logger.js';
 
@@ -9,7 +10,8 @@ import { log } from '../utils/logger.js';
 export async function generateTitle(
   message: string,
   credentials: ChatCredentials,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  dispatcher?: Dispatcher
 ): Promise<string> {
   const fallback = message.slice(0, 40);
   const messages = [
@@ -27,6 +29,7 @@ export async function generateTitle(
       max_tokens: 100,
       temperature: 0.3,
       signal,
+      dispatcher,
     });
     const text = (result.content || result.reasoning || '').trim();
     const jsonMatch = text.match(/"title"\s*:\s*"([^"]+)"/);
